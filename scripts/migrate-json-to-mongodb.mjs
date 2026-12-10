@@ -1,5 +1,7 @@
-import fs from 'node:fs';
+import 'dotenv/config';
 import { MongoClient } from 'mongodb';
+import fs from 'fs';
+import path from 'path';
 
 const uri = process.env.MONGODB_URI;
 const dbName = process.env.MONGODB_DB || 'joyform';
