@@ -110,10 +110,13 @@ export async function POST(request) {
 
     return response;
   } catch (error) {
-    console.error('Google sign-in error:', error);
+    console.error('GOOGLE SIGN-IN ERROR:', error);
 
     return NextResponse.json(
-      { error: 'Google sign-in failed. Please try again.' },
+      {
+        error: 'Google sign-in failed.',
+        details: error.message,
+      },
       { status: 500 }
     );
   }
