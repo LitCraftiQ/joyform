@@ -102,28 +102,49 @@ export async function POST(request, { params }) {
       return NextResponse.json({ duplicate: true });
     }
 
-    if (form.googleSheet?.refreshToken) {
-      try {
-        await appendFormResponse(form, answers, submission.at);
+    // if (form.googleSheet?.refreshToken) {
+    //   try {
+    //     await appendFormResponse(form, answers, submission.at);
 
-        await db.collection('forms').updateOne(
-          { _id: id },
-          {
-            $set: {
-              'googleSheet.lastSyncAt': Date.now(),
-              'googleSheet.lastSyncError': '',
-            },
-          }
+    //     await db.collection('forms').updateOne(
+    //       { _id: id },
+    //       {
+    //         $set: {
+    //           'googleSheet.lastSyncAt': Date.now(),
+    //           'googleSheet.lastSyncError': '',
+    //         },
+    //       }
+    //     );
+    //   } catch (error) {
+    //     console.error('Google Sheets sync failed:', error);
+
+    //     await db.collection('forms').updateOne(
+    //       { _id: id },
+    //       {
+    //         $set: {
+    //           'googleSheet.lastSyncError':
+    //             error.message || 'Google Sheets sync failed.',
+    //         },
+    //       }
+    //     );
+    //   }
+    // }
+
+    if (form.googleSheet?.spreadsheetId) {
+      try {
+        await appendFormResponse(
+          form,
+          answers,
+          submission.at
         );
       } catch (error) {
-        console.error('Google Sheets sync failed:', error);
-
+        console.error('Google Sheets sync error:', error);
+    
         await db.collection('forms').updateOne(
-          { _id: id },
+          { _id: form._id },
           {
             $set: {
-              'googleSheet.lastSyncError':
-                error.message || 'Google Sheets sync failed.',
+              'googleSheet.lastSyncError': error.message,
             },
           }
         );
