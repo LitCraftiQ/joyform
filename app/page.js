@@ -1,4 +1,3 @@
-
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
@@ -85,6 +84,7 @@ export default function Dashboard() {
   const [gsi, setGsi] = useState(false);
   const [err, setErr] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
     const response = await fetch('/api/forms');
@@ -106,18 +106,44 @@ export default function Dashboard() {
   }, [load]);
 
   // Display Google Sheets connection errors.
+  // useEffect(() => {
+  //   const params = new URLSearchParams(window.location.search);
+  //   const sheetsError = params.get('sheetsError');
+
+  //   if (sheetsError) {
+  //     setErr(sheetsError);
+  //   }
+
+  //   if (params.has('sheetsConnected') || sheetsError) {
+  //     window.history.replaceState({}, '', window.location.pathname);
+  //   }
+  // }, []);
+  
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+  
     const sheetsError = params.get('sheetsError');
-
+    const connectedFormId = params.get('sheetsConnected');
+  
     if (sheetsError) {
       setErr(sheetsError);
+      setNotice('');
     }
-
-    if (params.has('sheetsConnected') || sheetsError) {
-      window.history.replaceState({}, '', window.location.pathname);
+  
+    if (connectedFormId) {
+      setErr('');
+      setNotice('Google Sheets connected successfully.');
+      load();
     }
-  }, []);
+  
+    if (connectedFormId || sheetsError) {
+      window.history.replaceState(
+        {},
+        '',
+        window.location.pathname
+      );
+    }
+  }, [load]);
 
   // Google sign-in.
   useEffect(() => {
@@ -554,6 +580,10 @@ export default function Dashboard() {
           </button>
         </p>
       </Hero>
+
+      {err && <div className="msg bad">{err}</div>}
+
+      {notice && <div className="msg">{notice}</div>}
 
       <div className="w">
         {/* Statistics */}
