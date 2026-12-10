@@ -6,8 +6,17 @@ import { appendFormResponse } from '@/lib/google-sheets';
 
 export const runtime = 'nodejs';
 
+
 async function notify(form, answers) {
-  if (!process.env.SMTP_HOST || !form.email) return;
+  if (!process.env.SMTP_HOST) {
+    console.error('Email failed: SMTP_HOST is missing.');
+    return;
+  }
+
+  if (!form.email) {
+    console.error('Email failed: form.email is missing.');
+    return;
+  }
 
   try {
     const nodemailer = (await import('nodemailer')).default;
@@ -15,6 +24,7 @@ async function notify(form, answers) {
     const transport = nodemailer.createTransport({
       host: process.env.SMTP_HOST,
       port: Number(process.env.SMTP_PORT || 587),
+      secure: Number(process.env.SMTP_PORT || 587) === 465,
       auth: process.env.SMTP_USER
         ? {
             user: process.env.SMTP_USER,
@@ -23,48 +33,74 @@ async function notify(form, answers) {
         : undefined,
     });
 
-    
-const spreadsheetUrl = form.googleSheet?.spreadsheetUrl;
+    const spreadsheetUrl =
+      form.googleSheet?.spreadsheetUrl ||
+      (form.googleSheet?.spreadsheetId
+        ? `https://docs.google.com/spreadsheets/d/${form.googleSheet.spreadsheetId}/edit`
+        : '');
 
-await transport.sendMail({
-  from: process.env.SMTP_FROM || process.env.SMTP_USER,
-  to: form.email,
-  subject: `New response: ${form.title}`,
-  text: `
-A new response has been received for ${form.title}.
-
-View your live Google Spreadsheet:
-${spreadsheetUrl || 'Spreadsheet not connected.'}
-
-Response details:
-${form.fields
-  .map((field) => `${field.label}: ${answers[field.id] || ''}`)
-  .join('\n')}
-  `,
-  html: `
-    <h2>New Form Response</h2>
-    <p>A new response has been received for <b>${form.title}</b>.</p>
-
-    ${
-      spreadsheetUrl
-        ? `<p><a href="${spreadsheetUrl}">Open Live Google Spreadsheet</a></p>`
-        : '<p>Google Spreadsheet is not connected.</p>'
-    }
-
-    <h3>Response Details</h3>
-    ${form.fields
+    const details = (form.fields || [])
       .map(
         (field) =>
-          `<p><b>${field.label}</b>: ${answers[field.id] || ''}</p>`
+          `${field.label}: ${answers[field.id] || ''}`
       )
-      .join('')}
-  `,
-});
+      .join('\n');
+
+    await transport.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: form.email,
+      subject: `New response: ${form.title}`,
+
+      text: `
+A new response has been received for ${form.title}.
+
+Your live Google Spreadsheet:
+${spreadsheetUrl || 'Google Spreadsheet is not connected.'}
+
+Response details:
+${details}
+      `,
+
+      html: `
+        <div style="font-family:Arial,sans-serif;padding:20px;">
+          <h2>New Form Response</h2>
+
+          <p>A new response has been received for
+          <strong>${form.title}</strong>.</p>
+
+          ${
+            spreadsheetUrl
+              ? `<p>
+                  <a href="${spreadsheetUrl}"
+                    style="background:#1a73e8;color:white;
+                    padding:12px 20px;text-decoration:none;
+                    border-radius:5px;display:inline-block;">
+                    Open Live Google Spreadsheet
+                  </a>
+                </p>`
+              : '<p>Google Spreadsheet is not connected.</p>'
+          }
+
+          <h3>Response Details</h3>
+
+          ${details
+            .split('\n')
+            .map(
+              (line) =>
+                `<p>${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`
+            )
+            .join('')}
+        </div>
+      `,
+    });
+
+    console.log('Email notification sent to:', form.email);
 
   } catch (error) {
     console.error('Email notification failed:', error);
   }
 }
+
 
 export async function POST(request, { params }) {
   try {
