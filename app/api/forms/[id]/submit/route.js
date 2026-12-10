@@ -6,6 +6,7 @@ import { appendFormResponse } from '@/lib/google-sheets';
 
 export const runtime = 'nodejs';
 
+
 async function notify(form, answers) {
   if (!process.env.SMTP_HOST || !form.email) return;
 
@@ -23,18 +24,42 @@ async function notify(form, answers) {
         : undefined,
     });
 
+    const spreadsheetUrl = form.googleSheet?.spreadsheetUrl;
+
+    const answerText = (form.fields || [])
+      .map((field) => `${field.label}: ${answers[field.id] || ''}`)
+      .join('\n');
+
     await transport.sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
       to: form.email,
       subject: `New response: ${form.title}`,
-      text: form.fields
-        .map((field) => `${field.label}: ${answers[field.id] || ''}`)
-        .join('\n'),
+      text: [
+        `A new response was received for ${form.title}.`,
+        '',
+        answerText,
+        '',
+        spreadsheetUrl
+          ? `Open your spreadsheet: ${spreadsheetUrl}`
+          : 'No Google spreadsheet is connected yet.',
+      ].join('\n'),
+      html: `
+        <div style="font-family:Arial,sans-serif;color:#273142;">
+          <h2>New form response</h2>
+          <p>A new response was received for <strong>${form.title}</strong>.</p>
+          ${
+            spreadsheetUrl
+              ? `<p><a href="${spreadsheetUrl}" style="display:inline-block;padding:12px 20px;background:#315BCE;color:#fff;text-decoration:none;border-radius:6px;">Open Spreadsheet</a></p>`
+              : '<p>No Google spreadsheet is connected yet.</p>'
+          }
+        </div>
+      `,
     });
   } catch (error) {
     console.error('Email notification failed:', error);
   }
 }
+
 
 export async function POST(request, { params }) {
   try {
