@@ -23,14 +23,44 @@ async function notify(form, answers) {
         : undefined,
     });
 
-    await transport.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: form.email,
-      subject: `New response: ${form.title}`,
-      text: form.fields
-        .map((field) => `${field.label}: ${answers[field.id] || ''}`)
-        .join('\n'),
-    });
+    
+const spreadsheetUrl = form.googleSheet?.spreadsheetUrl;
+
+await transport.sendMail({
+  from: process.env.SMTP_FROM || process.env.SMTP_USER,
+  to: form.email,
+  subject: `New response: ${form.title}`,
+  text: `
+A new response has been received for ${form.title}.
+
+View your live Google Spreadsheet:
+${spreadsheetUrl || 'Spreadsheet not connected.'}
+
+Response details:
+${form.fields
+  .map((field) => `${field.label}: ${answers[field.id] || ''}`)
+  .join('\n')}
+  `,
+  html: `
+    <h2>New Form Response</h2>
+    <p>A new response has been received for <b>${form.title}</b>.</p>
+
+    ${
+      spreadsheetUrl
+        ? `<p><a href="${spreadsheetUrl}">Open Live Google Spreadsheet</a></p>`
+        : '<p>Google Spreadsheet is not connected.</p>'
+    }
+
+    <h3>Response Details</h3>
+    ${form.fields
+      .map(
+        (field) =>
+          `<p><b>${field.label}</b>: ${answers[field.id] || ''}</p>`
+      )
+      .join('')}
+  `,
+});
+
   } catch (error) {
     console.error('Email notification failed:', error);
   }
