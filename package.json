@@ -2,8 +2,7 @@
     "name":"joyform",
     "version":"1.0.0",
     "private":true,
-    "scripts":{"dev":"next dev","build":"next build","start":"next start"},
-    "migrate:json": "node scripts/migrate-json-to-mongodb.mjs",
+    "scripts":{"dev":"next dev","build":"next build","start":"next start",  "migrate:json": "node scripts/migrate-json-to-mongodb.mjs"},
     "dependencies":
     {
         "google-auth-library":"^9.15.0",

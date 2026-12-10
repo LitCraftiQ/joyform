@@ -1,18 +1,20 @@
 
 import { NextResponse } from 'next/server';
-import { load, save } from '@/lib/db';
+import { getDB } from '@/lib/db';
 import { dupId } from '@/lib/dedupe';
 import { appendFormResponse } from '@/lib/google-sheets';
+
+export const runtime = 'nodejs';
 
 async function notify(form, answers) {
   if (!process.env.SMTP_HOST || !form.email) return;
 
   try {
-    const nm = (await import('nodemailer')).default;
+    const nodemailer = (await import('nodemailer')).default;
 
-    const transport = nm.createTransport({
+    const transport = nodemailer.createTransport({
       host: process.env.SMTP_HOST,
-      port: +(process.env.SMTP_PORT || 587),
+      port: Number(process.env.SMTP_PORT || 587),
       auth: process.env.SMTP_USER
         ? {
             user: process.env.SMTP_USER,
@@ -26,109 +28,117 @@ async function notify(form, answers) {
       to: form.email,
       subject: `New response: ${form.title}`,
       text: form.fields
-        .map((f) => `${f.label}: ${answers[f.id] || ''}`)
+        .map((field) => `${field.label}: ${answers[field.id] || ''}`)
         .join('\n'),
     });
   } catch (error) {
-    console.error('Mail failed:', error.message);
+    console.error('Email notification failed:', error);
   }
 }
 
-export async function POST(req, { params }) {
-  const { id } = await params;
+export async function POST(request, { params }) {
+  try {
+    const { id } = await params;
+    const db = await getDB();
 
-  const d = load();
-  const form = d.forms[id];
+    const form = await db.collection('forms').findOne({ _id: id });
 
-  if (!form) {
-    return NextResponse.json(
-      { error: 'Form not found.' },
-      { status: 404 }
+    if (!form) {
+      return NextResponse.json({ error: 'not found' }, { status: 404 });
+    }
+
+    const body = await request.json();
+    const raw = body.answers || {};
+    const answers = {};
+
+    for (const field of form.fields || []) {
+      answers[field.id] = String(raw[field.id] ?? '').trim().slice(0, 5000);
+    }
+
+    const missing = (form.fields || []).find(
+      (field) => field.required && !answers[field.id]
     );
-  }
 
-  const body = await req.json();
-  const raw = body.answers || {};
-  const answers = {};
+    if (missing) {
+      return NextResponse.json(
+        { error: `Please fill in "${missing.label}"` },
+        { status: 400 }
+      );
+    }
 
-  for (const field of form.fields) {
-    answers[field.id] = String(raw[field.id] ?? '')
-      .trim()
-      .slice(0, 5000);
-  }
+    const submissionId = dupId(form, answers);
 
-  const missing = form.fields.find(
-    (field) => field.required && !answers[field.id]
-  );
+    const submission = {
+      _id: submissionId,
+      id: submissionId,
+      formId: id,
+      answers,
+      at: Date.now(),
+      status: 'New',
+      note: '',
+      dups: 0,
+    };
 
-  if (missing) {
-    return NextResponse.json(
-      { error: `Please fill in "${missing.label}"` },
-      { status: 400 }
-    );
-  }
+    let inserted = false;
 
-  const sid = dupId(form, answers);
-
-  // Do not sync duplicate submissions.
-  if (d.subs[sid]) {
-    d.subs[sid].dups = (d.subs[sid].dups || 0) + 1;
-    save(d);
-
-    return NextResponse.json({ duplicate: true });
-  }
-
-  const timestamp = Date.now();
-
-  // Save response in JoyForm first.
-  d.subs[sid] = {
-    id: sid,
-    formId: id,
-    answers,
-    at: timestamp,
-    status: 'New',
-    note: '',
-    dups: 0,
-  };
-
-  save(d);
-
-  // Google Sheets synchronization.
-  let sheetSynced = false;
-
-  if (form.googleSheet?.refreshToken) {
     try {
-      await appendFormResponse(form, answers, timestamp);
+      const result = await db.collection('submissions').updateOne(
+        { _id: submissionId },
+        { $setOnInsert: submission },
+        { upsert: true }
+      );
 
-      const latest = load();
-
-      if (latest.forms[id]?.googleSheet) {
-        latest.forms[id].googleSheet.lastSyncAt = Date.now();
-        latest.forms[id].googleSheet.lastSyncError = '';
-
-        save(latest);
-      }
-
-      sheetSynced = true;
+      inserted = result.upsertedCount === 1;
     } catch (error) {
-      console.error('Google Sheets sync failed:', error);
+      if (error.code !== 11000) throw error;
+    }
 
-      const latest = load();
+    if (!inserted) {
+      await db.collection('submissions').updateOne(
+        { _id: submissionId },
+        { $inc: { dups: 1 } }
+      );
 
-      if (latest.forms[id]?.googleSheet) {
-        latest.forms[id].googleSheet.lastSyncError =
-          error.message || 'Google Sheets sync failed.';
+      return NextResponse.json({ duplicate: true });
+    }
 
-        save(latest);
+    if (form.googleSheet?.refreshToken) {
+      try {
+        await appendFormResponse(form, answers, submission.at);
+
+        await db.collection('forms').updateOne(
+          { _id: id },
+          {
+            $set: {
+              'googleSheet.lastSyncAt': Date.now(),
+              'googleSheet.lastSyncError': '',
+            },
+          }
+        );
+      } catch (error) {
+        console.error('Google Sheets sync failed:', error);
+
+        await db.collection('forms').updateOne(
+          { _id: id },
+          {
+            $set: {
+              'googleSheet.lastSyncError':
+                error.message || 'Google Sheets sync failed.',
+            },
+          }
+        );
       }
     }
+
+    await notify(form, answers);
+
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error('Submit response error:', error);
+
+    return NextResponse.json(
+      { error: 'Unable to submit your response. Please try again.' },
+      { status: 500 }
+    );
   }
-
-  // Existing email notification.
-  notify(form, answers);
-
-  return NextResponse.json({
-    ok: true,
-    sheetSynced,
-  });
 }

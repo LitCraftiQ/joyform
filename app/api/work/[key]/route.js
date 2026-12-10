@@ -1,27 +1,100 @@
+
 import { NextResponse } from 'next/server';
-import { load, save } from '@/lib/db';
+import { getDB } from '@/lib/db';
 import { getUser } from '@/lib/auth';
-const find = (d, key) => Object.values(d.forms).find((f) => f.workKey === key);
-export async function GET(_r, { params }) {
-  const { key } = await params, d = load(), f = find(d, key);
-  if (!f) return NextResponse.json({ error: 'not found' }, { status: 404 });
-  const { workKey, ownerId, googleSheet, ...form } = f;
-  const u = await getUser();
-  const subs = Object.values(d.subs).filter((s) => s.formId === f.id).sort((a, b) => a.at - b.at);
-  return NextResponse.json({ form, subs, admin: !!u && u.id === ownerId });
+
+export const runtime = 'nodejs';
+
+export async function GET(_request, { params }) {
+  try {
+    const { key } = await params;
+    const db = await getDB();
+
+    const form = await db.collection('forms').findOne({ workKey: key });
+
+    if (!form) {
+      return NextResponse.json({ error: 'not found' }, { status: 404 });
+    }
+
+    const { _id, workKey, ownerId, googleSheet, ...safeForm } = form;
+
+    const submissions = await db.collection('submissions')
+      .find({ formId: form.id }, { projection: { _id: 0 } })
+      .sort({ at: 1 })
+      .toArray();
+
+    const user = await getUser();
+
+    return NextResponse.json({
+      form: safeForm,
+      subs: submissions,
+      admin: !!user && user.id === ownerId,
+    });
+  } catch (error) {
+    console.error('Load work list error:', error);
+    return NextResponse.json({ error: 'Unable to load responses.' }, { status: 500 });
+  }
 }
-export async function PATCH(req, { params }) {
-  const { key } = await params, d = load(), f = find(d, key), b = await req.json();
-  const s = f && d.subs[b.id];
-  if (!s || s.formId !== f.id) return NextResponse.json({ error: 'not found' }, { status: 404 });
-  if (['New', 'In progress', 'Done'].includes(b.status)) s.status = b.status;
-  if (typeof b.note === 'string') s.note = b.note.slice(0, 2000);
-  save(d);
-  return NextResponse.json({ ok: true });
+
+export async function PATCH(request, { params }) {
+  try {
+    const { key } = await params;
+    const body = await request.json();
+    const db = await getDB();
+
+    const form = await db.collection('forms').findOne({ workKey: key });
+
+    if (!form) {
+      return NextResponse.json({ error: 'not found' }, { status: 404 });
+    }
+
+    const update = {};
+
+    if (['New', 'In progress', 'Done'].includes(body.status)) {
+      update.status = body.status;
+    }
+
+    if (typeof body.note === 'string') {
+      update.note = body.note.slice(0, 2000);
+    }
+
+    if (!Object.keys(update).length) {
+      return NextResponse.json({ ok: true });
+    }
+
+    await db.collection('submissions').updateOne(
+      { _id: body.id, formId: form.id },
+      { $set: update }
+    );
+
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error('Update response error:', error);
+    return NextResponse.json({ error: 'Unable to update response.' }, { status: 500 });
+  }
 }
-export async function DELETE(req, { params }) {
-  const { key } = await params, d = load(), f = find(d, key), u = await getUser(), id = new URL(req.url).searchParams.get('id');
-  if (!u || !f || u.id !== f.ownerId) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  if (d.subs[id]?.formId === f.id) { delete d.subs[id]; save(d); }
-  return NextResponse.json({ ok: true });
+
+export async function DELETE(request, { params }) {
+  try {
+    const { key } = await params;
+    const user = await getUser();
+    const id = new URL(request.url).searchParams.get('id');
+    const db = await getDB();
+
+    const form = await db.collection('forms').findOne({ workKey: key });
+
+    if (!user || !form || user.id !== form.ownerId) {
+      return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    }
+
+    await db.collection('submissions').deleteOne({
+      _id: id,
+      formId: form.id,
+    });
+
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error('Delete response error:', error);
+    return NextResponse.json({ error: 'Unable to delete response.' }, { status: 500 });
+  }
 }
