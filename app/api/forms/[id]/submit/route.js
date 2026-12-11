@@ -317,7 +317,29 @@ export async function POST(request, { params }) {
       }
     }
 
-    await notify(form, answers);
+    
+// Send notification only once per form.
+// MongoDB makes this check atomic, preventing duplicate emails.
+const notificationClaim = await db.collection('forms').updateOne(
+  {
+    _id: id,
+    notificationSent: { $ne: true },
+  },
+  {
+    $set: {
+      notificationSent: true,
+      notificationSentAt: Date.now(),
+    },
+  }
+);
+
+if (notificationClaim.modifiedCount === 1) {
+  console.log('First response: sending notification email.');
+  await notify(form, answers);
+} else {
+  console.log('Notification already sent for this form. Skipping email.');
+}
+
 
     return NextResponse.json({ ok: true });
   } catch (error) {

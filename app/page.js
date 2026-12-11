@@ -22,29 +22,31 @@ const post = (url, body) =>
     body: JSON.stringify(body),
   });
 
-const blank = () => ({
-  title: 'Untitled form',
-  desc: '',
-  email: '',
-  fields: [
-    {
-      id: 'f1',
-      label: 'Full name',
-      type: 'text',
-      required: true,
-      key: true,
-      options: '',
-    },
-    {
-      id: 'f2',
-      label: 'Email',
-      type: 'email',
-      required: true,
-      key: true,
-      options: '',
-    },
-  ],
-});
+
+  const blank = () => ({
+    title: '',
+    desc: '',
+    email: '',
+    fields: [
+      {
+        id: 'f1',
+        label: '',
+        type: 'text',
+        required: true,
+        key: true,
+        options: '',
+      },
+      {
+        id: 'f2',
+        label: '',
+        type: 'email',
+        required: true,
+        key: true,
+        options: '',
+      },
+    ],
+  });
+  
 
 function Footer() {
   return (
@@ -273,6 +275,7 @@ export default function Dashboard() {
             <label style={{ marginTop: 0 }}>Title</label>
 
             <input
+              placeholder="Untitled form"
               value={draft.title}
               onChange={(e) => set('title', e.target.value)}
             />
@@ -380,6 +383,13 @@ export default function Dashboard() {
               <label>Question {index + 1}</label>
 
               <input
+                placeholder={
+                  index === 0
+                    ? 'Full name'
+                    : index === 1
+                      ? 'Email'
+                      : 'New question'
+                }
                 value={field.label}
                 onChange={(e) =>
                   setF(index, 'label', e.target.value)
@@ -457,7 +467,7 @@ export default function Dashboard() {
                   ...draft.fields,
                   {
                     id: 'f' + Date.now().toString(36),
-                    label: 'New question',
+                    label: '',
                     type: 'text',
                     required: false,
                     key: false,
@@ -484,6 +494,16 @@ export default function Dashboard() {
               className="p"
               onClick={async () => {
                 setErr('');
+
+                if (!draft.title.trim()) {
+                  setErr('Please enter a form title.');
+                  return;
+                }
+                
+                if (draft.fields.some((field) => !field.label.trim())) {
+                  setErr('Please enter a question for every field.');
+                  return;
+                }
 
                 const action =
                   draft.sheetAction ||
