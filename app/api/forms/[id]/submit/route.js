@@ -8,23 +8,27 @@ export const runtime = 'nodejs';
 
 
 async function notify(form, answers) {
+  const recipient = form.notificationEmail || form.email;
+
   if (!process.env.SMTP_HOST) {
     console.error('Email failed: SMTP_HOST is missing.');
     return;
   }
 
-  if (!form.email) {
-    console.error('Email failed: form.email is missing.');
+  if (!recipient) {
+    console.error('Email failed: no recipient email is configured.');
     return;
   }
 
   try {
     const nodemailer = (await import('nodemailer')).default;
 
+    const port = Number(process.env.SMTP_PORT || 587);
+
     const transport = nodemailer.createTransport({
       host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT || 587),
-      secure: Number(process.env.SMTP_PORT || 587) === 465,
+      port,
+      secure: port === 465,
       auth: process.env.SMTP_USER
         ? {
             user: process.env.SMTP_USER,
@@ -33,22 +37,42 @@ async function notify(form, answers) {
         : undefined,
     });
 
+    console.log('Checking SMTP connection...');
+
+    await transport.verify();
+
+    console.log('SMTP connection verified.');
+
     const spreadsheetUrl =
       form.googleSheet?.spreadsheetUrl ||
       (form.googleSheet?.spreadsheetId
         ? `https://docs.google.com/spreadsheets/d/${form.googleSheet.spreadsheetId}/edit`
         : '');
 
+    const escapeHtml = (value) =>
+      String(value ?? '').replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[char]);
+
     const details = (form.fields || [])
-      .map(
-        (field) =>
-          `${field.label}: ${answers[field.id] || ''}`
+      .map((field) =>
+        `${field.label}: ${answers[field.id] || ''}`
       )
       .join('\n');
 
-    await transport.sendMail({
+    const htmlDetails = (form.fields || [])
+      .map((field) =>
+        `<p><strong>${escapeHtml(field.label)}:</strong> ${escapeHtml(answers[field.id] || '')}</p>`
+      )
+      .join('');
+
+    const result = await transport.sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: form.notificationEmail || form.email,
+      to: recipient,
       subject: `New response: ${form.title}`,
 
       text: `
@@ -66,12 +90,12 @@ ${details}
           <h2>New Form Response</h2>
 
           <p>A new response has been received for
-          <strong>${form.title}</strong>.</p>
+          <strong>${escapeHtml(form.title)}</strong>.</p>
 
           ${
             spreadsheetUrl
               ? `<p>
-                  <a href="${spreadsheetUrl}"
+                  <a href="${escapeHtml(spreadsheetUrl)}"
                     style="background:#1a73e8;color:white;
                     padding:12px 20px;text-decoration:none;
                     border-radius:5px;display:inline-block;">
@@ -82,24 +106,121 @@ ${details}
           }
 
           <h3>Response Details</h3>
-
-          ${details
-            .split('\n')
-            .map(
-              (line) =>
-                `<p>${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`
-            )
-            .join('')}
+          ${htmlDetails}
         </div>
       `,
     });
 
-    console.log('Email notification sent to:', form.email);
+    console.log('Email accepted by SMTP server:', {
+      recipient,
+      messageId: result.messageId,
+      accepted: result.accepted,
+      rejected: result.rejected,
+    });
 
   } catch (error) {
-    console.error('Email notification failed:', error);
+    console.error('Email notification failed:', {
+      message: error.message,
+      code: error.code,
+      command: error.command,
+      response: error.response,
+    });
   }
 }
+
+// async function notify(form, answers) {
+//   if (!process.env.SMTP_HOST) {
+//     console.error('Email failed: SMTP_HOST is missing.');
+//     return;
+//   }
+
+//   if (!form.email) {
+//     console.error('Email failed: form.email is missing.');
+//     return;
+//   }
+
+//   try {
+//     const nodemailer = (await import('nodemailer')).default;
+
+//     const transport = nodemailer.createTransport({
+//       host: process.env.SMTP_HOST,
+//       port: Number(process.env.SMTP_PORT || 587),
+//       secure: Number(process.env.SMTP_PORT || 587) === 465,
+//       auth: process.env.SMTP_USER
+//         ? {
+//             user: process.env.SMTP_USER,
+//             pass: process.env.SMTP_PASS,
+//           }
+//         : undefined,
+//     });
+
+//     const spreadsheetUrl =
+//       form.googleSheet?.spreadsheetUrl ||
+//       (form.googleSheet?.spreadsheetId
+//         ? `https://docs.google.com/spreadsheets/d/${form.googleSheet.spreadsheetId}/edit`
+//         : '');
+
+//     const details = (form.fields || [])
+//       .map(
+//         (field) =>
+//           `${field.label}: ${answers[field.id] || ''}`
+//       )
+//       .join('\n');
+
+//     await transport.sendMail({
+//       from: process.env.SMTP_FROM || process.env.SMTP_USER,
+//       to: form.notificationEmail || form.email,
+//       subject: `New response: ${form.title}`,
+
+//       text: `
+// A new response has been received for ${form.title}.
+
+// Your live Google Spreadsheet:
+// ${spreadsheetUrl || 'Google Spreadsheet is not connected.'}
+
+// Response details:
+// ${details}
+//       `,
+
+//       html: `
+//         <div style="font-family:Arial,sans-serif;padding:20px;">
+//           <h2>New Form Response</h2>
+
+//           <p>A new response has been received for
+//           <strong>${form.title}</strong>.</p>
+
+//           ${
+//             spreadsheetUrl
+//               ? `<p>
+//                   <a href="${spreadsheetUrl}"
+//                     style="background:#1a73e8;color:white;
+//                     padding:12px 20px;text-decoration:none;
+//                     border-radius:5px;display:inline-block;">
+//                     Open Live Google Spreadsheet
+//                   </a>
+//                 </p>`
+//               : '<p>Google Spreadsheet is not connected.</p>'
+//           }
+
+//           <h3>Response Details</h3>
+
+//           ${details
+//             .split('\n')
+//             .map(
+//               (line) =>
+//                 `<p>${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`
+//             )
+//             .join('')}
+//         </div>
+//       `,
+//     });
+
+//     console.log('Email notification sent to:', form.email);
+
+//   } catch (error) {
+//     console.error('Email notification failed:', error);
+//   }
+// }
 
 
 export async function POST(request, { params }) {

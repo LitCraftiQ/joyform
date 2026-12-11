@@ -124,8 +124,8 @@ export async function POST(request) {
       title: String(body.title || 'Untitled form').slice(0, 200),
       desc: String(body.desc || '').slice(0, 2000),
       email: String(body.email || user.email).trim(),
-
-      ownerId: user.id,
+notificationEmail: user.email,
+ownerId: user.id,
 
       fields: (Array.isArray(body.fields) ? body.fields : [])
         .map((field) => ({
