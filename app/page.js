@@ -685,7 +685,7 @@ export default function Dashboard() {
             >
               <input
                 readOnly
-                value={`${origin}/f/${form.id}`}
+                value={`${origin}/${form.id}`}
                 onFocus={(e) => e.target.select()}
                 style={{
                   flex: 1,
@@ -699,7 +699,7 @@ export default function Dashboard() {
                 onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(
-                      `${origin}/f/${form.id}`
+                      `${origin}/${form.id}`
                     );
 
                     setCopiedFormId(form.id);
