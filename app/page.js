@@ -85,6 +85,7 @@ export default function Dashboard() {
   const [err, setErr] = useState('');
   const [confirm, setConfirm] = useState('');
   const [notice, setNotice] = useState('');
+  const [copiedFormId, setCopiedFormId] = useState('');
 
   const load = useCallback(async () => {
     const response = await fetch('/api/forms');
@@ -651,23 +652,51 @@ export default function Dashboard() {
               </span>
             </div>
 
+            
             <label>Form link (send to respondents)</label>
 
-            <input
-              readOnly
-              value={`${origin}/f/${form.id}`}
-              onFocus={(e) => e.target.select()}
-            />
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
+              <input
+                readOnly
+                value={`${origin}/f/${form.id}`}
+                onFocus={(e) => e.target.select()}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                }}
+              />
 
-            <label>
-              Work-list link (send to people working on the list)
-            </label>
+              <button
+                type="button"
+                className="p"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(
+                      `${origin}/f/${form.id}`
+                    );
 
-            <input
-              readOnly
-              value={`${origin}/w/${form.workKey}`}
-              onFocus={(e) => e.target.select()}
-            />
+                    setCopiedFormId(form.id);
+
+                    window.setTimeout(() => {
+                      setCopiedFormId((current) =>
+                        current === form.id ? '' : current
+                      );
+                    }, 2000);
+                  } catch (error) {
+                    setErr('Unable to copy link. Please copy it manually.');
+                  }
+                }}
+              >
+                {copiedFormId === form.id ? 'Link copied!' : 'Copy link'}
+              </button>
+            </div>
 
             <div className="row" style={{ marginTop: 14 }}>
               <a href={`/w/${form.workKey}`}>
