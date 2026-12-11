@@ -48,7 +48,7 @@ async function notify(form, answers) {
 
     await transport.sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: form.email,
+      to: form.notificationEmail || form.email,
       subject: `New response: ${form.title}`,
 
       text: `

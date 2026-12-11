@@ -160,6 +160,8 @@ export async function GET(request) {
       },
       {
         $set: {
+          notificationEmail: user.email,
+        
           googleSheet: {
             ...sheet,
             refreshToken,
